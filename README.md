@@ -2,7 +2,7 @@
 
 - **Event:** bi0sCTF 2026
 - **Rank:** 86th globally / 14 solves
-- **Team:** [YOUR TEAM NAME]
+- **Team:** Azezify
 
 ## Challenges
 
