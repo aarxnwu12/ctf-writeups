@@ -1,0 +1,4 @@
+sympy
+z3-solver
+pyelftools
+cryptography
