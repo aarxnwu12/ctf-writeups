@@ -86,12 +86,26 @@ bi0sCTF{h4s_i7_b33n_s0_l0ng_ymir}
 
 ---
 
+## Files
+
+- [solve.py](solve.py) — Full solver (runs lattice reduction, Z3 seed recovery, and DPF tree walk).
+- [captured_session.json](captured_session.json) — Saved session data captured from the live challenge server.
+- [fetch_challenge_data.py](fetch_challenge_data.py) — Helper script used to query the live server and save a session JSON.
+- [challenge_server.py](challenge_server.py), [dpf.py](dpf.py), [prng.py](prng.py) — Original challenge server, DPF, and PRNG modules.
+
 ## Usage
 
-Place the challenge-provided `dpf.py` and `prng.py` files in the same folder as [solve.py](solve.py) alongside a JSON capture of the server's tokens, keys, and encrypted flag (`capture.json`), then run:
+Run the solver directly against the included [captured_session.json](captured_session.json):
 
 ```bash
-python solve.py capture.json
+python solve.py
+```
+
+Or capture a fresh instance and solve it:
+
+```bash
+python fetch_challenge_data.py HOST PORT my_capture.json
+python solve.py my_capture.json
 ```
 
 ---

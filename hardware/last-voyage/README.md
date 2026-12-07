@@ -32,7 +32,9 @@ Playing it sounds like pure static—because it is not audio at all. It is a **r
 
 A few quick checks show why `last_voyage.wav` is radio baseband data rather than sound:
 - **Stereo I/Q format:** Software-Defined Radios (SDRs) save radio waves in standard stereo `.wav` files by storing the **In-phase (I)** signal on the left channel and the **Quadrature (Q)** signal on the right channel—essentially the $(x, y)$ coordinates of a rotating radio carrier sampled at 288,000 samples per second.
-- **Header & spectrum clues:** Metadata inside the WAV header points to a center frequency around `137.8–137.9 MHz` (the VHF weather-satellite band), and the signal's ~96 kHz-wide QPSK spectrum matches a **Meteor-M LRPT** satellite downlink.
+- **Header & spectrum clues:** Metadata inside the WAV header points to a center frequency around `137.8–137.9 MHz` (the VHF weather-satellite band), and the signal's flat ~96 kHz-wide QPSK spectrum matches a **Meteor-M LRPT** satellite downlink.
+
+![Baseband Spectrogram](signal_spectrogram.png)
 
 ---
 
@@ -45,7 +47,9 @@ satdump meteor_m2-x_lrpt baseband last_voyage.wav out \
   --samplerate 288000 --baseband_format s16 --fill_missing
 ```
 
-Instead of clouds, the decoded images show a synthetic starfield with an overlay:
+Instead of clouds, the decoded image ([decoded_starfield.png](decoded_starfield.png)) shows a synthetic starfield with an overlay:
+
+![Decoded Starfield Clue](decoded_starfield.png)
 
 ```text
 ORION-7 · IDX SEQ
@@ -90,13 +94,29 @@ bi0sctf{r37urn_t0_er1d}
 
 ---
 
+## Files
+
+- [solve.py](solve.py) — Standalone solver that parses the telemetry stream and decrypts the flag.
+- [inspect_packets.py](inspect_packets.py) — Diagnostic script that prints the CCSDS packet structure and parsed ASN.1 DER fields.
+- [decoded_telemetry.cadu](decoded_telemetry.cadu) — Demodulated CCSDS telemetry stream produced by SatDump from `last_voyage.wav`.
+- [decoded_starfield.png](decoded_starfield.png) — Decoded satellite image containing the `ORION-7` A1Z26 passphrase clue.
+- [signal_spectrogram.png](signal_spectrogram.png) — 4-second baseband spectrogram showing the flat 96 kHz radio signal.
+
 ## Usage
 
-First demodulate `last_voyage.wav` into `meteor_m2-x_lrpt.cadu` using SatDump (Step 2), then run [solve.py](solve.py):
+Run the solver directly against the included [decoded_telemetry.cadu](decoded_telemetry.cadu):
 
 ```bash
-python solve.py --cadu meteor_m2-x_lrpt.cadu
+python solve.py
 ```
+
+To inspect the packet framing and encryption metadata step by step:
+
+```bash
+python inspect_packets.py
+```
+
+*(If starting from the raw `last_voyage.wav`, first run the SatDump command in Step 2 and pass `--cadu out/meteor_m2-x_lrpt.cadu`.)*
 
 ---
 

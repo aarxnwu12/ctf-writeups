@@ -1,0 +1,189 @@
+# version=2 atoms=35
+# atoms: ['Java', 'perform', '/blinds-hooks.js', 'CardLayout', 'KeySchedule', 'ShuffleCore', 'Sealer', 'use', 'com.example.blinds.CardLayout', 'com.example.blinds.KeySchedule', 'com.example.blinds.ShuffleCore', 'com.example.blinds.Sealer', 'mix_bytes', 'implementation', 'apply_mask', 'data', 'seed', 'rowOrder', 'colOrder', 'orig', 'k', 'i', 'row', 'col', 'get_row_order', 'get_column_order', 'floor', 'mask', 'previous', 'maskIdx', 'curByte', 'maskByte', 'mixed', 'outByte', 'get_mask_table']
+# consumed 971/971
+=== function "<164>" argc=0 vars=['?'] closures=[] stack=3 flags=0x600
+0000: get_var                Java
+0005: get_field2             perform
+000a: fclosure8              0
+000c: call_method            1
+000f: set_loc0               
+0010: return                 
+  -- cpool[0] func
+    === function "Java" argc=0 vars=['?', '?', '?', '?'] closures=[] stack=3 flags=0x643
+0000: get_var                Java
+0005: get_field2             use
+000a: push_atom_value        com.example.blinds.CardLayout
+000f: call_method            1
+0012: put_loc0               
+0013: get_var                Java
+0018: get_field2             use
+001d: push_atom_value        com.example.blinds.KeySchedule
+0022: call_method            1
+0025: put_loc1               
+0026: get_var                Java
+002b: get_field2             use
+0030: push_atom_value        com.example.blinds.ShuffleCore
+0035: call_method            1
+0038: put_loc2               
+0039: get_var                Java
+003e: get_field2             use
+0043: push_atom_value        com.example.blinds.Sealer
+0048: call_method            1
+004b: put_loc3               
+004c: get_loc2               
+004d: get_field              mix_bytes
+0052: fclosure8              0
+0054: put_field              implementation
+0059: get_loc3               
+005a: get_field              apply_mask
+005f: fclosure8              1
+0061: put_field              implementation
+0066: return_undef           
+      -- cpool[0] func
+        === function "Java" argc=2 vars=['?', '?', '?', '?', '?', '?', '?', '?', '?'] closures=['?'] stack=5 flags=0x643
+0000: get_arg0               
+0001: lnot                   
+0002: dup                    
+0003: if_true8               7
+0005: drop                   
+0006: get_arg0               
+0007: get_length             
+0008: push_i8                50
+000a: lt                     
+000b: if_false8              2
+000d: return_undef           
+000e: get_var_ref0           
+000f: get_field2             get_row_order
+0014: call_method            0
+0017: put_loc0               
+0018: get_var_ref0           
+0019: get_field2             get_column_order
+001e: call_method            0
+0021: put_loc1               
+0022: get_var                <atom 153>
+0027: dup                    
+0028: push_i8                50
+002a: call_constructor       1
+002d: put_loc2               
+002e: push_0                 
+002f: put_loc3               
+0030: get_loc3               
+0031: push_i8                50
+0033: lt                     
+0034: if_false8              12
+0036: get_loc2               
+0037: get_loc3               
+0038: to_propkey2            
+0039: get_arg0               
+003a: get_loc3               
+003b: get_array_el           
+003c: put_array_el           
+003d: inc_loc                3   ; local ?
+003f: goto8                  240
+0041: push_0                 
+0042: put_loc8               4   ; local ?
+0044: get_loc8               4   ; local ?
+0046: push_i8                50
+0048: lt                     
+0049: if_false8              49
+004b: get_loc0               
+004c: get_loc8               4   ; local ?
+004e: push_5                 
+004f: mod                    
+0050: get_array_el           
+0051: put_loc8               5   ; local ?
+0053: get_loc1               
+0054: get_var                <atom 160>
+0059: get_field2             floor
+005e: get_loc8               4   ; local ?
+0060: push_5                 
+0061: div                    
+0062: call_method            1
+0065: get_array_el           
+0066: put_loc8               6   ; local ?
+0068: get_arg0               
+0069: get_loc8               4   ; local ?
+006b: to_propkey2            
+006c: get_loc2               
+006d: push_i8                10
+006f: get_loc8               5   ; local ?
+0071: mul                    
+0072: get_loc8               6   ; local ?
+0074: add                    
+0075: get_array_el           
+0076: put_array_el           
+0077: inc_loc                4   ; local ?
+0079: goto8                  202
+007b: return_undef           
+      -- cpool[1] func
+        === function "Java" argc=2 vars=['?', '?', '?', '?', '?', '?', '?', '?', '?', '?'] closures=['?'] stack=4 flags=0x643
+0000: get_arg0               
+0001: lnot                   
+0002: dup                    
+0003: if_true8               7
+0005: drop                   
+0006: get_arg0               
+0007: get_length             
+0008: push_i8                50
+000a: lt                     
+000b: if_false8              2
+000d: return_undef           
+000e: get_var_ref0           
+000f: get_field2             get_mask_table
+0014: call_method            0
+0017: put_loc0               
+0018: push_i8                57
+001a: put_loc1               
+001b: push_0                 
+001c: put_loc2               
+001d: get_loc2               
+001e: push_i8                50
+0020: lt                     
+0021: if_false8              73
+0023: push_i8                17
+0025: get_loc2               
+0026: mul                    
+0027: push_i8                9
+0029: add                    
+002a: push_i8                50
+002c: mod                    
+002d: put_loc3               
+002e: get_arg0               
+002f: get_loc2               
+0030: get_array_el           
+0031: push_i16               255
+0034: and                    
+0035: put_loc8               4   ; local ?
+0037: get_loc0               
+0038: get_loc3               
+0039: get_array_el           
+003a: push_i16               255
+003d: and                    
+003e: put_loc8               5   ; local ?
+0040: get_loc8               4   ; local ?
+0042: get_loc8               5   ; local ?
+0044: xor                    
+0045: set_loc8               6   ; local ?
+0047: get_loc1               
+0048: add                    
+0049: push_i16               255
+004c: and                    
+004d: put_loc8               7   ; local ?
+004f: get_arg0               
+0050: get_loc2               
+0051: to_propkey2            
+0052: get_loc8               7   ; local ?
+0054: push_i8                127
+0056: gt                     
+0057: if_false8              9
+0059: get_loc8               7   ; local ?
+005b: push_i16               256
+005e: sub                    
+005f: goto8                  3
+0061: get_loc8               7   ; local ?
+0063: put_array_el           
+0064: get_loc8               7   ; local ?
+0066: put_loc1               
+0067: inc_loc                2   ; local ?
+0069: goto8                  179
+006b: return_undef           

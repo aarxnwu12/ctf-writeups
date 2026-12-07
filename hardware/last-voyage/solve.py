@@ -136,8 +136,9 @@ def parse_der(der: bytes) -> dict:
 
 
 def main() -> int:
+    default_cadu = Path(__file__).with_name("decoded_telemetry.cadu")
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cadu", default="meteor_m2-x_lrpt.cadu")
+    ap.add_argument("--cadu", default=str(default_cadu))
     args = ap.parse_args()
 
     data = Path(args.cadu).read_bytes()

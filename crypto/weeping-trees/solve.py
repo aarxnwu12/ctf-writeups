@@ -224,7 +224,11 @@ def solve(capture: dict) -> bytes:
     return bytes(a ^ b for a, b in zip(enc, keystream))
 
 
+from pathlib import Path
+
 if __name__ == "__main__":
-    with open(sys.argv[1], encoding="utf-8") as fh:
+    default_capture = Path(__file__).with_name("captured_session.json")
+    capture_path = Path(sys.argv[1]) if len(sys.argv) > 1 else default_capture
+    with open(capture_path, encoding="utf-8") as fh:
         capture = json.load(fh)
     print(solve(capture).decode())

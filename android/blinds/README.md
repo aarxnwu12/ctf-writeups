@@ -93,12 +93,27 @@ bi0s{ly1ng_ey3s_ly1ng_n4t1v3_plt_1n_4ndr01d}
 
 ---
 
+## Files
+
+- [solve.py](solve.py) — Full solver combining both halves.
+- [part1_javascript_hook.py](part1_javascript_hook.py) — Recovers the first half by reversing the Frida QuickJS hook.
+- [part2_native_hooks.py](part2_native_hooks.py) — Recovers the second half by reversing the native C PLT hooks.
+- [native_library.so](native_library.so) — Extracted x86_64 native library (`libblinds.so`) from the APK.
+- [quickjs_hook_disassembly.txt](quickjs_hook_disassembly.txt) — Disassembly of the bundled QuickJS hook script.
+
 ## Usage
 
-Requires `blinds.apk` from the challenge ([solve.py](solve.py) reads the native library directly out of the APK):
+Run the full solver directly using the included [native_library.so](native_library.so) (or pass your own `blinds.apk`):
 
 ```bash
-python solve.py blinds.apk
+python solve.py
+```
+
+You can also inspect each layer separately:
+
+```bash
+python part1_javascript_hook.py
+python part2_native_hooks.py
 ```
 
 ---
