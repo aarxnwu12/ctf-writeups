@@ -8,46 +8,44 @@
 
 ## Overview
 
-We are given a 180 MB stereo `.wav` recording (`last_voyage.wav`) described as an intercepted deep-space transmission whose contents are fragmented and unreadable.
+We are given a 180 MB stereo audio file (`last_voyage.wav`) described as a fragmented transmission intercepted from an unidentified spacecraft.
 
-Playing the file sounds like broadband static — because it isn't audio at all. It is a **raw SDR complex-baseband IQ recording** of a weather-satellite-style **Meteor-M LRPT** downlink. Inside the demodulated telemetry stream lie both a visual clue (for the passphrase) and an encrypted payload protected with **PBKDF2-SHA256 + AES-256-GCM**.
+Playing it sounds like pure static—because it is not audio at all. It is a **raw radio recording (SDR I/Q baseband)** from a weather-satellite-style downlink. Decoding the radio signal produces both a **starfield image** carrying the passphrase and a **packetized telemetry stream** containing the encrypted flag.
 
 ```text
-  last_voyage.wav (288 kSa/s IQ baseband)
+  last_voyage.wav (radio I/Q recording)
          │
-         ▼  SatDump (Meteor-M2-x LRPT demodulator)
-         ├──► MSU-MR images   ──► starfield overlay + A1Z26 sequences ──► passphrase
-         └──► LRPT CADU stream
-                ├──► APID 70 beacons (magic "O7V3") ──► ciphertext + GCM tag
-                └──► APID 71 packets (3-part DER)   ──► salt, nonce, AAD, slice pointer
-                                                             │
-                                                             ▼
-                                                PBKDF2-SHA256 + AES-256-GCM ──► flag
+         ▼  Demodulate with SatDump (Meteor-M LRPT)
+         ├──► Decoded image        ──► starfield clue + number list ──► passphrase
+         └──► Telemetry stream     ──► Beacon packets (channel 70)  ──► ciphertext + tag
+                                   └──► Parameter packets (channel 71) ──► salt, nonce, AAD
+                                                                               │
+                                                                               ▼
+                                                                 PBKDF2 + AES-GCM ──► flag
 ```
 
 ---
 
 ## Step-by-Step Walkthrough
 
-### 1. Recognizing the Signal as SDR IQ Baseband
+### 1. Recognizing the WAV File as Radio Data
 
-Inspecting `last_voyage.wav` reveals why treating it as audio fails:
-- **Sample rate & channels:** 288,000 Hz, 16-bit stereo PCM. The left and right channels are uncorrelated but have identical power — classic **I/Q (In-phase / Quadrature)** baseband samples.
-- **Metadata (`auxi` chunk):** The WAV header embeds an SDR center frequency around `137.8–137.9 MHz`, right in the 137 MHz weather-satellite VHF band.
-- **Spectrum & modulation:** A flat ~96 kHz complex baseband with constant-envelope QPSK diagonals — the exact footprint of **72 kbaud Meteor-M LRPT** (`RRC α ≈ 0.35`).
+A few quick checks show why `last_voyage.wav` is radio baseband data rather than sound:
+- **Stereo I/Q format:** Software-Defined Radios (SDRs) save radio waves in standard stereo `.wav` files by storing the **In-phase (I)** signal on the left channel and the **Quadrature (Q)** signal on the right channel—essentially the $(x, y)$ coordinates of a rotating radio carrier sampled at 288,000 samples per second.
+- **Header & spectrum clues:** Metadata inside the WAV header points to a center frequency around `137.8–137.9 MHz` (the VHF weather-satellite band), and the signal's ~96 kHz-wide QPSK spectrum matches a **Meteor-M LRPT** satellite downlink.
 
 ---
 
-### 2. Demodulating with SatDump & Decoding the Starfield Passphrase
+### 2. Demodulating the Signal & Finding the Passphrase
 
-Running [SatDump](https://www.satdump.org/) against the baseband recording decodes both the raw CCSDS CADU frame stream (`meteor_m2-x_lrpt.cadu`) and the `MSU-MR` image channels:
+Running the open-source satellite decoder [SatDump](https://www.satdump.org/) on the recording recovers both the raw telemetry stream (a `.cadu` file) and the satellite's camera images:
 
 ```bash
 satdump meteor_m2-x_lrpt baseband last_voyage.wav out \
   --samplerate 288000 --baseband_format s16 --fill_missing
 ```
 
-Instead of Earth clouds, the decoded `MSU-MR` images show a synthetic starfield with an overlay:
+Instead of clouds, the decoded images show a synthetic starfield with an overlay:
 
 ```text
 ORION-7 · IDX SEQ
@@ -60,7 +58,7 @@ SEQ II:  3, 21, 24
 SEQ III: 19, 13, 10
 ```
 
-All 15 numbers fall in `1..24`. Concatenating `I + II + III` and applying a standard **A1Z26** substitution (`1 -> A`, `2 -> B`, ...) yields the passphrase:
+All 15 numbers lie between `1` and `24`. Concatenating sequences `I + II + III` and mapping each number to its alphabet letter (`1 -> A`, `2 -> B`, ..., `26 -> Z`) gives the passphrase:
 
 ```text
 ALXNSTFJACUXSMJ
@@ -68,27 +66,23 @@ ALXNSTFJACUXSMJ
 
 ---
 
-### 3. Parsing the CCSDS Stream & Avoiding a Framing Pitfall
+### 3. Parsing the Telemetry Packets (and Avoiding a Framing Trap)
 
-The `meteor_m2-x_lrpt.cadu` file consists of 1024-byte CADU frames carrying multiplexed **CCSDS space packets** (each prefixed by a 6-byte primary header encoding the packet's `APID`, sequence flags, and payload length):
+Inside the decoded `.cadu` telemetry file, data is multiplexed into **CCSDS packets**. Each packet starts with a 6-byte header specifying a channel ID (**APID**), sequence flags, and payload length:
 
-- **APID 64:** Normal MSU-MR image data.
-- **APID 70 (Beacons):** Repeated 62-byte telemetry packets marked with the magic bytes `O7V3`. Each clean copy holds the exact same encrypted payload.
-- **APID 71 (Parameter blocks):** Four times during the pass, a beacon is immediately followed by **three APID 71 packets** (`53 + 53 + 51 = 157` bytes total) carrying an **ASN.1 DER-encoded PBES2** structure.
+- **Channel 64:** Normal image pixels.
+- **Channel 70 (Beacons):** Repeated 62-byte packets tagged with `O7V3` that carry the encrypted flag.
+- **Channel 71 (Encryption parameters):** Four times during the pass, a beacon packet is followed immediately by **three channel-71 packets** (`53 + 53 + 51 = 157` bytes total) holding an ASN.1 DER structure with all the decryption settings:
+  - **Key derivation:** `PBKDF2-HMAC-SHA256`, `600,000` iterations, a 16-byte salt, and a 32-byte key length.
+  - **Cipher:** `AES-256-GCM` with a 12-byte nonce, associated data (`ORION-7|LAST-VOYAGE|V3.1|APID=70`), and a slice pointer `(70, 21, 39)` pointing to bytes `[21:60]` of the channel-70 beacon (23 bytes of ciphertext + 16-byte authentication tag).
 
-Parsing the DER block extracts everything needed for decryption:
-- **KDF:** PBKDF2-HMAC-SHA256, `600,000` iterations, 16-byte salt, 32-byte output key.
-- **Cipher:** AES-256-GCM with a 12-byte nonce and 16-byte authentication tag.
-- **AAD (Associated Data):** `ORION-7|LAST-VOYAGE|V3.1|APID=70`.
-- **Payload pointer:** `(APID=70, offset=21, length=39)`, telling us that bytes `[21:60]` of the APID 70 beacon hold the 23-byte ciphertext plus 16-byte GCM tag.
-
-> **Watch out for packet boundaries:** Because the 157-byte DER structure is split across three APID 71 packets, each fragment is preceded by a 6-byte CCSDS header. Splicing raw bytes from the CADU file using hardcoded offsets can easily clip a header byte into the 16-byte PBKDF2 salt (silently breaking key derivation), or mistake the next APID 64 image packet for ciphertext. Parsing each CCSDS packet header explicitly avoids both errors.
+> **Important Pitfall — Respect Packet Boundaries:** Because the 157-byte parameter block is split across three separate packets, each chunk is preceded by its own 6-byte packet header. Splicing bytes out of the raw file using guessed offsets can accidentally pull a header byte into the 16-byte PBKDF2 salt (corrupting every derived key) or misread the start of the next image packet as ciphertext. Parsing each 6-byte packet header cleanly keeps every byte intact.
 
 ---
 
-### 4. Deriving the Key & Decrypting
+### 4. Deriving the Key & Decrypting the Flag
 
-With the passphrase `ALXNSTFJACUXSMJ` and the properly reassembled DER parameters, PBKDF2-HMAC-SHA256 derives the 256-bit key and AES-256-GCM authenticates and decrypts all four beacon/parameter groups cleanly:
+Feeding the A1Z26 passphrase (`ALXNSTFJACUXSMJ`), the reassembled salt, and the AES-GCM parameters into `PBKDF2-HMAC-SHA256` and `AES-256-GCM` authenticates all four beacon/parameter groups and reveals the flag:
 
 ```text
 bi0sctf{r37urn_t0_er1d}
@@ -98,7 +92,7 @@ bi0sctf{r37urn_t0_er1d}
 
 ## Usage
 
-First demodulate `last_voyage.wav` into `meteor_m2-x_lrpt.cadu` using SatDump (see Step 2), then run the self-contained solver:
+First demodulate `last_voyage.wav` into `meteor_m2-x_lrpt.cadu` using SatDump (Step 2), then run [solve.py](solve.py):
 
 ```bash
 python solve.py --cadu meteor_m2-x_lrpt.cadu
@@ -108,5 +102,5 @@ python solve.py --cadu meteor_m2-x_lrpt.cadu
 
 ## Takeaways
 
-- **Check WAV headers and IQ statistics early:** An unfamiliar `.wav` in a hardware/RF challenge is often an SDR baseband capture rather than audio.
-- **Respect protocol framing:** Always parse packet headers (`APID`, flags, length) instead of slicing multi-packet payloads by hand — a single off-by-one byte in a PBKDF2 salt invalidates every derived key.
+- **Unexplained `.wav` files in hardware challenges are often SDR captures:** Checking the sample rate, channel correlation, and WAV metadata quickly distinguishes I/Q radio data from audio.
+- **Always parse protocol headers:** Never carve multi-packet data structures with hardcoded byte offsets—even a 1-byte framing error in a PBKDF2 salt invalidates the entire decryption key.

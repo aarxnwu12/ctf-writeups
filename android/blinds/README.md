@@ -10,18 +10,18 @@
 
 > *"Clown blinds, jokers lie, fools follow."*
 
-We are given a single Android package, `blinds.apk`. At first glance it looks like a standard key-checking vault app, but as the description hints, almost everything on the surface lies:
-- The Java UI ignores whether your input is right or wrong and always shows the same decoy message.
-- Reversing the Java validator produces a **fake flag** (`bios{th1s_w4s_diff1cult}`).
-- Even the unhooked path inside the native library is a decoy.
+We are given a single Android app (`blinds.apk`) that looks like a simple password vault. However, as the prompt hints, the obvious code paths are decoys:
+- The UI ignores whether your input passes and always displays the same dummy message.
+- Reversing the Java password checker produces a **fake flag** (`bios{th1s_w4s_diff1cult}`).
+- Even the default code path inside the app's native C library is a decoy.
 
-Looking deeper into the APK's `lib/` folder reveals that the real flag is split across **two runtime-hooked layers** — neither half works on its own, and concatenating them forms the complete flag.
+When you inspect the app's native libraries folder, you discover why: the real flag is split into **two halves** hidden behind two runtime hooking mechanisms—a **Frida Gadget** (JavaScript hooks) and **native PLT hooks** inside C code. Neither half is valid alone; joining them gives the flag.
 
 ```text
   blinds.apk
-    ├── Java (VaultEngine)           ──► decoy flag (bios{th1s_w4s_diff1cult})
-    ├── Frida Gadget (QuickJS script)──► overrides Java check ──► first 16 bytes
-    └── Native (libblinds.so)        ──► JNI_OnLoad PLT hooks ──► last 28 bytes
+    ├── Java validator              ──► decoy flag (bios{th1s_w4s_diff1cult})
+    ├── Bundled Frida JavaScript    ──► overrides Java check ──► first 16 bytes
+    └── Native C library hooks      ──► overrides C functions ──► last 28 bytes
 ```
 
 ---
@@ -30,52 +30,52 @@ Looking deeper into the APK's `lib/` folder reveals that the real flag is split 
 
 ### 1. Recon & Spotting the Decoys
 
-Decompiling `classes*.dex` shows `VaultEngine.validateBuffer`, which pads a 50-byte buffer, shuffles it with `ShuffleCore.mix_bytes` using a fixed `java.util.Random` seed, masks it with `Sealer.apply_mask`, and compares the result against a hardcoded 50-byte array (`RAW_KEY_SEED`).
+If you decompile the Android app's Java code, you find a straightforward checker: it pads your input to 50 bytes, shuffles it with `java.util.Random`, applies a byte mask, and compares the result to a hardcoded 50-byte target array. Inverting that Java code gives `bios{th1s_w4s_diff1cult}`, which is rejected by the scoreboard.
 
-If you invert those Java methods directly, you get `bios{th1s_w4s_diff1cult}` — which the platform rejects. Checking the APK's native libraries explains why: alongside `libblinds.so`, the APK bundles **Frida Gadget** (`libfridagadget.config.so` and `libfridagadget.script.so`) configured to execute a QuickJS bytecode payload at startup.
+Checking the native library folder inside the APK reveals two surprises:
+1. Alongside the app's own native library (`libblinds.so`), the APK bundles **Frida Gadget**—a runtime toolkit configured to execute a compiled JavaScript (QuickJS) script automatically when the app starts.
+2. The native library itself installs runtime hooks when loaded.
 
 ---
 
-### 2. First Half — Reversing the Frida QuickJS Gadget
+### 2. First Half — Reversing the Hidden JavaScript Hook
 
-`libfridagadget.config.so` loads `libfridagadget.script.so` using Frida's QuickJS runtime (`qjs`). Disassembling the 971-byte QuickJS bytecode reveals that it hooks `ShuffleCore.mix_bytes` and `Sealer.apply_mask` before the Java code ever runs, completely ignoring their `Random` seed arguments:
+On startup, the bundled Frida Gadget loads a small compiled JavaScript payload that silently replaces the Java shuffle and mask methods before they ever run, completely ignoring their `Random` seeds:
 
-1. **`mix_bytes` override:** Treats the 50-byte buffer as a $5 \times 10$ grid and permutes its rows and columns using fixed lookup orders (`ROWS = [2, 4, 1, 3, 0]`, `COLS = [7, 2, 9, 0, 5, 1, 8, 4, 6, 3]`).
-2. **`apply_mask` override:** Walks each byte $i = 0 \dots 49$, XORs it with a permuted entry of `KeySchedule.MASK_TABLE` at index `(17 * i + 9) % 50`, and adds the previous output byte (interpreted as a signed 8-bit integer, starting from `57`) modulo 256.
+1. **Grid permutation:** It treats the 50-byte input as a $5 \times 10$ grid and rearranges the bytes using a fixed row order and column order.
+2. **Feedback mask:** For each byte, it XORs with an entry from a 50-byte lookup table and adds the previous output byte (treated as a signed 8-bit integer, starting at `57`) modulo 256.
 
-Both steps are straightforward to invert against `RAW_KEY_SEED`:
-- Subtract `prev` modulo 256 and XOR with `MASK_TABLE[(17 * i + 9) % 50]` to undo `apply_mask`.
-- Route each byte back to its original `(row, col)` index to undo `mix_bytes`.
-
-Trimming trailing null bytes gives the **first 16 bytes** of the flag:
+Both steps are completely reversible. Walking backwards from the hardcoded Java target array undoes the feedback mask and puts every byte back into its original grid cell, revealing the **first 16 bytes** of the real flag:
 
 ```text
 bi0s{ly1ng_ey3s_
 ```
 
-Notice there is no closing brace `}` — this is only the prefix.
+Notice there is no closing `}`—that means the second half lives somewhere else.
 
 ---
 
-### 3. Second Half — Unraveling the Native `JNI_OnLoad` PLT Hooks
+### 3. Second Half — Unraveling the Native C Hooks
 
-Next, we inspect `lib/x86_64/libblinds.so`. In `JNI_OnLoad`, the library XOR-decodes several function and class names (`srand`, `rand`, `srandom`, `random`, `memcmp`, and `MainActivity.run`), registers the native `run(String, int, int)` method, and installs **PLT hooks** on those five libc functions.
+Next, we disassemble the app's native library (`libblinds.so`).
 
-Here is how the trap works:
-1. Java calls `run()` with an application checksum (`0x3F8A12C5`) and the validation result (`0x13370000` on success).
-2. Inside `run()`, the native code calls `srand(checksum ^ 0x5eed1234)`.
-3. Normally, `srand`/`rand`/`srandom`/`random`/`memcmp` would execute standard bionic libc code — which uses a decoy `.rodata` target. **However**, when the hooked `srand` sees that exact trigger seed (`0x616700F1`), it enables a hidden **"special mode"**:
-   - `rand()` and `random()` stop returning libc PRNG values and instead return deterministic values derived from a 16-byte `.rodata` key XORed with fixed `.rodata` tables.
-   - `memcmp()` ignores the normal comparison target and compares the 50-byte buffer against an XOR-encrypted target in `.rodata` (`ct[i] ^ key[i & 15]`).
+> **What is a PLT hook?** When compiled C/C++ code calls standard library functions like `rand()` or `memcmp()`, it jumps through a lookup table called the **Procedure Linkage Table (PLT)**. By overwriting entries in that table when the library first loads (`JNI_OnLoad`), a program can quietly redirect standard functions to its own custom wrappers.
 
-With the hook behavior modeled, the forward transformation inside `run()` on the 50-byte input buffer consists of five invertible steps:
-1. XOR each byte `i` with `(validateResult & 0xFF) >> (i & 3)` (all zero when `validateResult == 0x13370000`).
-2. Fisher–Yates shuffle across `i = 50..2` using `rand() % i`.
-3. XOR each byte with `random() & 0xFF`.
-4. Byte-wise affine map modulo 256: `x -> (x * (-0x69) + (i ^ 0xA5)) mod 256`.
-5. Forward prefix sums (`buf[i] += buf[i - 1]`), followed by backward prefix sums (`buf[i] += buf[i + 1]`).
+That is exactly what happens here:
+1. The Java layer computes an app checksum and passes it into the native checker, which seeds the C random generator with `srand(checksum ^ 0x5eed1234)`.
+2. Normally, `rand()`, `random()`, and `memcmp()` would use standard Android libc behavior—which compares against a decoy array.
+3. **However**, the library's PLT hooks watch for that exact `srand()` seed. When triggered, they switch into a hidden mode:
+   - `rand()` and `random()` stop generating normal random numbers and instead return deterministic values read from secret tables stored inside the binary's read-only data.
+   - `memcmp()` ignores the decoy array and compares against an encrypted 50-byte target instead.
 
-Running those five operations in reverse against the hooked `memcmp` target recovers the **remaining 28 bytes** of the flag:
+With the hooked behavior modeled, the native checker runs five invertible steps on the 50-byte buffer:
+1. XOR each byte with a bit-shifted validation flag (all zeros on a valid run).
+2. Fisher–Yates shuffle using the hooked `rand()`.
+3. XOR each byte with the hooked `random()`.
+4. Multiply-and-add modulo 256 (`x -> x * (-0x69) + (i ^ 0xA5) mod 256`).
+5. Two passes of cumulative byte sums (forward, then backward).
+
+Reversing those five steps against the hooked `memcmp()` target recovers the **remaining 28 bytes**:
 
 ```text
 ly1ng_n4t1v3_plt_1n_4ndr01d}
@@ -83,9 +83,9 @@ ly1ng_n4t1v3_plt_1n_4ndr01d}
 
 ---
 
-### 4. Putting Both Halves Together
+### 4. Combining Both Halves
 
-Concatenating the QuickJS gadget prefix and the native hook suffix yields the full 44-byte flag:
+Joining the JavaScript hook prefix and the native hook suffix gives the full 44-byte flag:
 
 ```text
 bi0s{ly1ng_ey3s_ly1ng_n4t1v3_plt_1n_4ndr01d}
@@ -95,7 +95,7 @@ bi0s{ly1ng_ey3s_ly1ng_n4t1v3_plt_1n_4ndr01d}
 
 ## Usage
 
-Requires `blinds.apk` from the challenge handout (`solve.py` extracts `lib/x86_64/libblinds.so` directly from the APK):
+Requires `blinds.apk` from the challenge ([solve.py](solve.py) reads the native library directly out of the APK):
 
 ```bash
 python solve.py blinds.apk
@@ -105,5 +105,5 @@ python solve.py blinds.apk
 
 ## Takeaways
 
-- **Watch out for decoy layers:** When an Android challenge includes a Frida gadget or native hooks, the clean Java code is often a deliberate distraction.
-- **Check `.rodata` and `JNI_OnLoad` early:** Runtime PLT hooks on standard libc functions like `srand`/`rand`/`memcmp` can completely change program behavior based on a single trigger seed.
+- **Don't trust the first decompiled check:** Always inspect the APK's native libraries folder—bundled Frida gadgets can silently rewrite Java logic at runtime.
+- **Watch `JNI_OnLoad` and `memcmp`:** Overwriting PLT entries for standard C functions like `srand`, `rand`, and `memcmp` is a common way to hide real verification logic behind an innocent-looking binary.
