@@ -1,3 +1,13 @@
+"""Solve script for Blinds (bi0sCTF 2026).
+
+Recovers both halves of the flag statically from blinds.apk:
+1. Prefix half: inverts the QuickJS Frida gadget overrides (5x10 row/column
+   permutation + signed-byte feedback mask) against VaultEngine.RAW_KEY_SEED.
+2. Suffix half: parses lib/x86_64/libblinds.so from the APK, models the
+   JNI_OnLoad PLT hooks on rand/random/memcmp, and inverts the 5-step native
+   cipher pipeline.
+"""
+
 import io
 import struct
 import sys
@@ -6,6 +16,7 @@ from pathlib import Path
 
 from elftools.elf.elffile import ELFFile
 
+# Constants from Java VaultEngine / KeySchedule and the QuickJS gadget override
 RAW_KEY_SEED = bytes.fromhex(
     "5dc859ba6544081fd15a9eb73d2459b48ce41fc3135e468fbac5cbc1f16a1f23"
     "eb46b661e31ccd7d0974c32cb6430089d5aa"
@@ -18,13 +29,17 @@ ROWS = [2, 4, 1, 3, 0]
 COLS = [7, 2, 9, 0, 5, 1, 8, 4, 6, 3]
 N = 50
 
+# Virtual addresses of the hooked tables and target inside libblinds.so (.rodata)
 KEY_ADDR = 0xDC40
 RAND_TABLE_ADDR = 0xDC50
 RANDOM_TABLE_ADDR = 0xDD20
 TARGET_ADDR = 0xDDF0
 
 
+# --- Layer 1: Frida QuickJS Gadget Inverse -----------------------------------
+
 def mix_inverse(data: bytes) -> bytes:
+    """Undo the 5x10 row/column grid permutation."""
     out = [0] * N
     for i in range(N):
         out[ROWS[i % 5] * 10 + COLS[i // 5]] = data[i]
@@ -32,6 +47,7 @@ def mix_inverse(data: bytes) -> bytes:
 
 
 def mask_inverse(data: bytes) -> bytes:
+    """Undo the signed-byte feedback addition and MASK_TABLE XOR."""
     prev = 57
     out = [0] * N
     for i in range(N):
@@ -42,7 +58,10 @@ def mask_inverse(data: bytes) -> bytes:
     return bytes(out)
 
 
+# --- Layer 2: Native JNI_OnLoad PLT Hook Model & Inverse ---------------------
+
 def read_addr(img: ELFFile, data: bytes, addr: int, n: int) -> bytes:
+    """Read n bytes from a loadable ELF section by virtual address."""
     for sec in img.iter_sections():
         start = sec["sh_addr"]
         end = start + sec["sh_size"]
@@ -53,6 +72,8 @@ def read_addr(img: ELFFile, data: bytes, addr: int, n: int) -> bytes:
 
 
 class NativeModel:
+    """Models the hooked rand/random/memcmp tables and inverts run()."""
+
     def __init__(self, img: ELFFile, data: bytes):
         self.key = read_addr(img, data, KEY_ADDR, 16)
         self.rand_tab = list(
@@ -81,22 +102,28 @@ class NativeModel:
 
     def invert(self, target: bytes, validate: int = 0x13370000) -> bytes:
         buf = bytearray(target)
+
+        # 5. Undo backward and forward prefix sums
         for i in range(49):
             buf[i] = (buf[i] - buf[i + 1]) & 0xFF
         for i in range(49, 0, -1):
             buf[i] = (buf[i] - buf[i - 1]) & 0xFF
 
+        # 4. Undo affine byte transform: x * (-0x69) + (i ^ 0xA5) mod 256
         inv = pow((-0x69) & 0xFF, -1, 256)
         for i in range(N):
             buf[i] = ((buf[i] - (i ^ 0xA5)) * inv) & 0xFF
 
+        # 3. Undo hooked random() keystream XOR
         for i in range(N):
             buf[i] ^= self.random(i) & 0xFF
 
+        # 2. Undo Fisher-Yates shuffle driven by hooked rand()
         swaps = [(i - 1, self.rand(k) % i) for k, i in enumerate(range(N, 1, -1))]
         for i, j in reversed(swaps):
             buf[i], buf[j] = buf[j], buf[i]
 
+        # 1. Undo validation result bit-shift XOR
         for i in range(N):
             buf[i] ^= ((validate & 0xFF) >> (i & 3)) & 0xFF
         return bytes(buf)
