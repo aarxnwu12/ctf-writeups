@@ -58,3 +58,24 @@ python solve.py
         ├── decoded_starfield.png
         └── signal_spectrogram.png
 ```
+
+## Commands
+
+Run everything directly from the repository root after installing `requirements.txt`:
+
+```bash
+# Install dependencies
+pip install -r requirements.txt
+
+# Weeping Trees (Crypto)
+python crypto/weeping-trees/solve.py
+
+# Blinds (Android)
+python android/blinds/part1_javascript_hook.py   # First half
+python android/blinds/part2_native_hooks.py      # Second half
+python android/blinds/solve.py                   # Full flag
+
+# Last_Voyage (Hardware)
+python hardware/last-voyage/inspect_packets.py   # Inspect packet structure
+python hardware/last-voyage/solve.py             # Decrypt flag
+```
